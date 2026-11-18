@@ -1,4 +1,7 @@
-"""서버 끄기. --volumes를 붙이면 ClickHouse 데이터까지 지운다 (계약 테이블이 바뀌었을 때)."""
+"""서버 끄기. --volumes를 붙이면 Prometheus·Grafana 데이터까지 지운다.
+
+Jaeger는 메모리 저장소라 끄면 항상 지워진다.
+"""
 
 import subprocess
 import sys

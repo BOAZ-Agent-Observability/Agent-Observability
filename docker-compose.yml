@@ -1,59 +1,50 @@
-# 서버 3개: Agent → Collector(:4318) → ClickHouse(:8123, :9000) → Grafana(:3000)
+# 관측성 파이프라인 서버 4개 (아키텍처 그림의 아래쪽 줄):
+#   계측 SDK ──OTLP/HTTP :4318──▶ OTel Collector ─┬─▶ Jaeger (Trace 저장소, :16686)  ─┬─▶ Grafana (:3000)
+#                                                 └─▶ Prometheus (메트릭 DB, :9090) ─┘
 # 켜기: uv run python scripts/up.py   끄기: uv run python scripts/down.py
 # ${...} 값은 저장소 루트의 .env에서 온다.
 services:
-  clickhouse:
-    image: clickhouse/clickhouse-server:26.8.34.13
-    environment:
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
-      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+  jaeger:
+    image: jaegertracing/jaeger:2.10.0
+    # 기본 설정: 메모리 저장소, OTLP gRPC :4317 받기, UI·조회 API :16686. 끄면 trace가 지워진다.
     ports:
-      - "8123:8123"
-      - "9000:9000"
+      - "16686:16686"
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "9090:9090"
     volumes:
-      - ./infra/clickhouse/settings.xml:/etc/clickhouse-server/users.d/agentscope.xml:ro
-      # 처음 뜰 때 한 번만 실행된다. 계약 테이블이 바뀌면 down.py --volumes 후 다시 up.
-      - ./contracts/tables.sql:/docker-entrypoint-initdb.d/tables.sql:ro
-      - clickhouse-data:/var/lib/clickhouse
-    ulimits:
-      nofile: { soft: 262144, hard: 262144 }
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8123/ping"]
-      interval: 3s
-      retries: 20
+      - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
 
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.164.0
-    # ClickHouse 첫 기동(init 스크립트) 중엔 8123 ping은 되는데 9000이 아직 닫혀 있어 한 번 죽을 수 있다
-    restart: on-failure
-    environment:
-      CLICKHOUSE_HOST: clickhouse
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
     ports:
-      - "4318:4318"
+      - "4318:4318"  # OTLP/HTTP (에이전트·도구 서버가 보낸다)
     volumes:
       - ./infra/collector.yaml:/etc/otelcol-contrib/config.yaml:ro
-    depends_on:
-      clickhouse: { condition: service_healthy }
+    depends_on: [jaeger, prometheus]
 
   grafana:
     image: grafana/grafana:13.3.0
     environment:
-      GF_PLUGINS_PREINSTALL_SYNC: grafana-clickhouse-datasource@4.23.2
-      CLICKHOUSE_HOST: clickhouse
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL}
     ports:
       - "3000:3000"
     volumes:
-      - ./infra/grafana/datasource.yaml:/etc/grafana/provisioning/datasources/clickhouse.yaml:ro
+      - ./infra/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/agentscope.yaml:ro
       - ./dashboard/provider.yaml:/etc/grafana/provisioning/dashboards/agentscope.yaml:ro
       - ./dashboard/alerts.yaml:/etc/grafana/provisioning/alerting/agentscope.yaml:ro
       - ./dashboard:/var/lib/grafana/dashboards:ro
-    depends_on:
-      clickhouse: { condition: service_healthy }
+      - grafana-data:/var/lib/grafana
+    depends_on: [jaeger, prometheus]
 
 volumes:
-  clickhouse-data:
+  prometheus-data:
+  grafana-data:

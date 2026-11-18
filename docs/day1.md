@@ -1,13 +1,14 @@
 # 1일차 체크리스트
 
-목표: 저녁까지 각자 **자기 모듈이 fixtures/mock만으로 한 번 돈다**. 다른 사람을 기다리지 않는다.
+목표: 저녁까지 각자 **자기 TODO 하나를 fixtures/mock만으로 끝내고 그 테스트의 skip을 지운다**. 다른 사람을 기다리지 않는다.
 
 ## 모두 (오전)
 
 - [ ] 저장소 받기 → `uv sync` → `.env.example`을 `.env`로 복사
 - [ ] `uv run pre-commit install`
-- [ ] `uv run pytest` 통과 (9개)
-- [ ] `contracts/README.md`, `contracts/span_schema.md` 읽기 — 궁금한 점은 오전 안에 리더에게
+- [ ] `uv run pytest` 통과 (skip 7개는 아직 구현 안 된 TODO)
+- [ ] `README.md`의 아키텍처 그림, `contracts/README.md`, `contracts/span_schema.md` 읽기 — 궁금한 점은 오전 안에 리더에게
+- [ ] 자기 TODO 찾기: `grep -rn "TODO(역할N)" .`
 - [ ] 자기 브랜치 만들기: `feat/<역할>-<기능>`
 - [ ] Claude Code를 쓰면 `CLAUDE.md`를 먼저 읽게 한다
 
@@ -16,45 +17,42 @@
 - [ ] GitHub 저장소 만들고 push, 팀원 초대
 - [ ] `.github/CODEOWNERS`와 `.github/workflows/contracts-approval.yml`의 아이디 채우기
 - [ ] `main` 보호 규칙 설정 (`CONTRIBUTING.md` 맨 아래)
-- [ ] OpenRouter 키·provider를 팀에 나눠 주기 (`.env`는 git에 올리지 않는다)
+- [ ] OpenRouter 키·provider·단가, Slack Webhook을 팀에 나눠 주기 (`.env`는 git에 올리지 않는다)
 
-## 역할1 — agent/, data/
+## 역할1 — 에이전트 · LLM · 외부 API/도구 (`agent/`, `tool_api/`, `data/`)
 
-- [ ] `data.hotpotqa.download()`, `load_sample()` 구현
-- [ ] 500문항 중 앞 3개 id를 팀 채널에 올리기 → 모두 같은지 확인 (seed 42가 맞게 됐는지)
-- [ ] `search()`를 단어 겹침 같은 쉬운 방법으로 먼저 구현
-- [ ] `run_question()` toolcall 모드를 `MockLLM`으로 1문항 돌리기
-      (`AGENTSCOPE_BACKEND=duckdb uv run python scripts/run_agent.py --mock --limit 1`)
+- [ ] `agent.loop._solve`, `_search` → `run_agent.py --mock --fixtures`가 4문항 모두 `ok`
+- [ ] `agent.tools.SearchClient.search` (재시도 + 시도마다 http_client Span + traceparent)
+- [ ] `tool_api.server.ToolServer.handle_search` 장애 주입 4종
 - [ ] `OpenRouterClient.chat()`으로 실제 1회 호출, 응답의 `provider`가 고정한 값인지 확인
-- 완료 기준: `runs/<run_id>.jsonl`이 생기고, 그 파일로 `fixtures/spans.jsonl`을 잠시 바꿔도 `pytest`가 통과
+- 완료 기준: `tests/test_agent.py`의 skip을 지우고 통과. `--plan`으로 100건이 끝까지 돈다
 
-## 역할2 — telemetry/, infra/, docker-compose.yml
+## 역할2 — 계측 SDK · Collector · Jaeger · Prometheus (`telemetry/`, `infra/`)
 
-- [ ] Docker Desktop 설치 → `uv run python scripts/up.py` → http://localhost:3000 열기
-- [ ] `uv run python scripts/seed_data.py --fixtures` → 대시보드 표에 4문항이 보이는지
-- [ ] `telemetry/spans.py`의 `agent_span`, `chat_span`, `tool_span` 구현 + 테스트 하나
-- [ ] 역할1과 헬퍼 쓰는 모양 맞추기 (`spans.py` 맨 위 예시)
+- [ ] Docker Desktop 설치 → `uv run python scripts/up.py` → Grafana·Jaeger·Prometheus 열기
+- [ ] `telemetry.spans._record_metrics` 구현 (메트릭 4종, `contracts/span_schema.md` '메트릭')
+- [ ] 서버 켠 상태에서 Prometheus(:9090)에 `gen_ai_client_operation_duration_seconds_count`가 보이는지,
+      이름이 계약 표의 'Prometheus 이름'과 같은지 확인 (다르면 리더에게)
 - [ ] Mac 한 명, Windows 한 명이 `up.py`를 실제로 돌려 보기
-- 완료 기준: 서버를 켠 상태에서 Span을 보내면 ClickHouse `otel_traces`에 행이 생김
+- 완료 기준: `tests/test_telemetry.py`의 skip을 지우고 통과. Jaeger에서 `agentscope-agent`와 `agentscope-tools`가 한 trace로 보임
 
-## 역할3 — storage/
+## 역할3 — Trace 분석 (`analysis/`)
 
-- [ ] `fixtures/spans.jsonl`을 `runs/20261118_mock_toolcall_090000.jsonl`로 복사
-- [ ] `read_raw()` DuckDB 쪽 먼저 → `raw_to_clean()` → `clean_*` 4개 채우기
-- [ ] `load_gold()`를 `fixtures/hotpotqa_sample.json`으로 돌리기
-- [ ] `sql/mart_run_question.sql` 초안
-- 완료 기준: 샘플 입력으로 만든 `mart_run_question` 4행이 `fixtures/mart_run_question.jsonl`과 같음
-  (`duration_ms`처럼 계산이 다른 값은 차이를 메모)
+- [ ] `analysis.breakdown._retry_ms`, `analyze_trace` → `fixtures/spans.jsonl`의 장애 5종이 맞게 나뉘는지
+- [ ] `analysis.breakdown.summarize` → `scripts/report.py`가 표를 출력
+- [ ] `analysis.traces.parse_jaeger` → 역할2가 서버를 띄우면 `report.py <run_id>`를 Jaeger에서 읽기
+- 완료 기준: `tests/test_analysis.py`의 skip 3개를 지우고 통과
 
-## 역할4 — eval/, dashboard/
+## 역할4 — 대시보드 · 알림 · 품질 평가 (`dashboard/`, `eval/`)
 
-- [ ] `eval/metrics.py`: 공식 채점기와 같은 EM/F1 + 테스트 (yes/no, 관사, 구두점)
-- [ ] 정답 기준(EM=1 또는 F1 문턱)을 정해 `eval/README.md`에 적기
-- [ ] `classify()`, `score_run()`: `fixtures/mart_run_question.jsonl`을 넣으면 `fixtures/mart_eval.jsonl`과 같은 결과
-- [ ] 역할2가 서버를 띄우면 `seed_data.py --fixtures` 데이터로 패널 하나 더 (실패 유형 막대)
-- 완료 기준: 샘플 4문항의 실패 유형 4종이 맞게 나옴
+- [ ] 역할2가 서버를 띄우면 대시보드 `AgentScope`의 요약 숫자·Jaeger 표가 보이는지 확인
+- [ ] 패널 추가 (`dashboard/README.md`의 TODO 표): 단계별 p95 지연, 장애별 비교, 토큰·비용
+- [ ] 알림 규칙 추가 (`dashboard/alerts.yaml` TODO), Slack 테스트 메시지 받기
+- [ ] (확장) `eval.score.score` 구현
+- 완료 기준: `tests/test_eval.py`의 skip을 지우고 통과. 대시보드에서 장애 5종이 서로 다르게 보임
 
 ## 저녁 (모두, 15분)
 
 - [ ] 각자 완료 기준 통과했는지 공유
+- [ ] `run_agent.py --mock --fixtures --plan` → 대시보드·Jaeger·`report.py`를 같이 보며 한 바퀴
 - [ ] 계약을 바꿔야 할 것 같은 점 모으기 → 리더가 내일 아침 한 PR로 정리

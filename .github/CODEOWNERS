@@ -4,25 +4,34 @@
 
 *                         @LEADER
 
+# 역할1: 에이전트 · LLM · 외부 API/도구
 /agent/                   @ROLE1
+/tool_api/                @ROLE1
 /data/                    @ROLE1
 /scripts/run_agent.py     @ROLE1
+/scripts/tool_server.py   @ROLE1
+/tests/test_agent.py      @ROLE1
 
+# 역할2: 계측 SDK · Collector · Jaeger · Prometheus
 /telemetry/               @ROLE2
 /infra/                   @ROLE2
 /docker-compose.yml       @ROLE2
-/README.md                @ROLE2
 /scripts/up.py            @ROLE2
 /scripts/down.py          @ROLE2
+/tests/test_telemetry.py  @ROLE2
 
-/storage/                 @ROLE3
-/scripts/transform.py     @ROLE3
-/scripts/seed_data.py     @ROLE3
+# 역할3: Trace 분석 (지연 분해 · 반복 호출 · 보고서)
+/analysis/                @ROLE3
+/scripts/report.py        @ROLE3
+/tests/test_analysis.py   @ROLE3
 
-/eval/                    @ROLE4
+# 역할4: 대시보드 · 알림 · 품질 평가(확장)
 /dashboard/               @ROLE4
-/scripts/evaluate.py      @ROLE4
+/eval/                    @ROLE4
+/tests/test_eval.py       @ROLE4
 
+# 리더: 계약과 공동 샘플
 /contracts/               @LEADER
 /fixtures/                @LEADER
 /tests/test_contracts.py  @LEADER
+/tests/conftest.py        @LEADER

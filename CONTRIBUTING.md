@@ -2,7 +2,7 @@
 
 ## 브랜치와 PR
 
-- 브랜치 이름: `feat/<역할>-<기능>`. 역할은 `agent`, `telemetry`, `storage`, `eval`. 예: `feat/agent-react-mode`
+- 브랜치 이름: `feat/<역할>-<기능>`. 역할은 `agent`, `telemetry`, `analysis`, `dashboard`. 예: `feat/agent-tool-faults`
 - `main`에 직접 push하지 않는다. PR → 리뷰 1명 승인 → CI 통과 → 병합.
 - 담당 폴더 밖을 고쳤으면 PR 설명에 적는다: `담당 밖 수정: <경로> — <이유>`
 - 계약(`contracts/`)을 바꾸는 PR은 계약만 담고, **리더 승인**이 있어야 통과한다 (CI 검사 `leader-approved`).

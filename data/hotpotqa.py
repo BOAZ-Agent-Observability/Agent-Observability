@@ -1,5 +1,9 @@
-"""HotpotQA distractor dev 내려받기와 500문항 뽑기. 규칙은 contracts/README.md의 '데이터'."""
+"""HotpotQA distractor dev 내려받기와 100문항 뽑기. 규칙은 contracts/README.md의 '데이터'.
 
+HotpotQA는 에이전트에게 줄 질문(과 확장 기능인 채점용 정답)을 준다. 관측 데이터는 직접 만든다.
+"""
+
+import json
 import random
 from pathlib import Path
 
@@ -12,7 +16,8 @@ URL = (
     f"{REVISION}/distractor/validation-00000-of-00001.parquet"
 )
 CACHE = Path(__file__).resolve().parent / "cache"
-SAMPLE_SIZE, SEED = 500, 42
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "hotpotqa_sample.json"
+SAMPLE_SIZE, SEED = 100, 42
 
 
 def download() -> Path:
@@ -32,7 +37,7 @@ def download() -> Path:
 
 
 def load_sample() -> list[dict]:
-    """파일 행 순서 그대로 random.Random(42).sample(rows, 500).
+    """파일 행 순서 그대로 random.Random(42).sample(rows, 100).
 
     한 문항 모양은 fixtures/hotpotqa_sample.json과 같다:
     id, question, answer, type, level, supporting_facts{title, sent_id}, context{title, sentences}
@@ -47,3 +52,8 @@ def load_sample() -> list[dict]:
     cols = [d[0] for d in rel.description]
     rows = [dict(zip(cols, r, strict=True)) for r in rel.fetchall()]
     return random.Random(SEED).sample(rows, SAMPLE_SIZE)
+
+
+def load_fixture() -> list[dict]:
+    """네트워크 없이 쓰는 4문항 (fixtures/hotpotqa_sample.json)."""
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))
