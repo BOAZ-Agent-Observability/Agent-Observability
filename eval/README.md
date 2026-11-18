@@ -1,7 +1,7 @@
 # eval/ — 응답 품질 평가 (확장 기능)
 
 담당: 역할4. Trace만으로는 답이 맞았는지 모른다. HotpotQA 정답과 비교해
-**"요청은 성공(HTTP 200)했는데 틀린 답"**을 센다.
+"요청은 성공(HTTP 200)했는데 틀린 답"을 센다.
 
 - **입력**: `analysis.TraceReport` (최종 답, 검색된 제목), HotpotQA 정답
 - **실행**: `uv run python scripts/report.py <run_id> --eval`

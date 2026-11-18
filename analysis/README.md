@@ -1,6 +1,6 @@
 # analysis/ — Trace 분석
 
-담당: 역할3. 저장된 trace를 읽어 **"전체 12초 중 도구 재시도 8초"**처럼 고칠 곳이 보이게 풀어 쓴다.
+담당: 역할3. 저장된 trace를 읽어 "전체 12초 중 도구 재시도 8초"처럼 고칠 곳이 보이게 풀어 쓴다.
 
 - **입력**: Jaeger 조회 API (`JAEGER_URL`) 또는 `runs/<run_id>/*.spans.jsonl`. 샘플: `fixtures/spans.jsonl` (장애 5종 요청 하나씩)
 - **출력**: `TraceReport` (요청 하나), `summarize()` (전체·장애별), 터미널 보고서

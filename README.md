@@ -32,7 +32,7 @@ AI 에이전트가 답을 만드는 동안 **어떤 모델과 도구를 어떤 �
 | 계측 SDK | 역할2 · `telemetry/` | OpenTelemetry로 요청·LLM 호출·도구 호출·HTTP 시도마다 Span을 만들고, 소요 시간·토큰·비용·재시도 메트릭을 기록한다. `traceparent` 헤더로 도구 서버까지 한 trace로 잇는다 |
 | OTel Collector | 역할2 · `infra/` | OTLP로 받은 데이터를 trace는 Jaeger로, 메트릭은 Prometheus로 나눠 보낸다 |
 | Trace 저장소 (Jaeger) | 역할2 | 요청 하나의 실행 순서와 단계별 시간을 저장·조회한다 |
-| Trace 분석·보고서 | 역할3 · `analysis/` | trace를 읽어 **"전체 12초 중 도구 재시도 8초"**처럼 지연을 원인별로 나누고, 실패·반복 호출을 찾는다 |
+| Trace 분석·보고서 | 역할3 · `analysis/` | trace를 읽어 "전체 12초 중 도구 재시도 8초"처럼 지연을 원인별로 나누고, 실패·반복 호출을 찾는다 |
 | 메트릭 DB (Prometheus) | 역할2 | 요청 수·오류 수·지연 분포·토큰·비용을 시계열로 저장한다 |
 | 대시보드/UI·알림 | 역할4 · `dashboard/` | Grafana로 전체 수치와 장애별 비교를 보여주고, 기준을 넘으면 Slack으로 알린다 |
 
