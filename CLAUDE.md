@@ -12,6 +12,22 @@
 5. Agent 프레임워크(LangChain, LlamaIndex 등)를 쓰지 않는다.
 6. **TODO는 담당자가 구현한다.** 다른 역할의 `TODO(역할N)`을 대신 채우지 않는다. 구현하면 그 테스트의 skip을 지운다.
 
+## 건드리면 안 되는 파일
+
+`.claude/hooks/guard.py`가 아래 규칙을 실제로 강제한다 (`.claude/settings.json`의 hook). 막히면 우회하지 말고 멈춰서 사람에게 알린다.
+역할은 `.env`의 `AGENTSCOPE_ROLE`로 정한다: `leader` | `agent`(역할1) | `telemetry`(역할2) | `analysis`(역할3) | `dashboard`(역할4).
+
+| 등급 | 파일 | 이유 |
+|---|---|---|
+| 리더만 (그 외 차단) | `contracts/`, `fixtures/`, `.github/`, `.claude/`, `CLAUDE.md`, `tests/conftest.py`, `tests/test_contracts.py` | 계약·공동 샘플·CI·Claude 규칙. 바뀌면 전원에게 영향 |
+| 아무도 손으로 안 고침 (차단) | `uv.lock` | `uv add` / `uv lock`으로만 만든다. 충돌 해결은 CONTRIBUTING.md 절차 |
+| 묻고 고침 | `pyproject.toml`, `.gitattributes`, `.pre-commit-config.yaml` | 의존성은 `uv add`로만. 줄바꿈·ruff 설정은 팀 공통 |
+| 묻고 고침 | 내 역할의 담당 밖 파일 (`.github/CODEOWNERS`) | 고치면 PR에 `담당 밖 수정: <경로> — <이유>` |
+
+- 차단된 파일을 Bash(`sed -i`, `>`, `rm`, `mv`, `cp`, `git checkout` 등)로 우회해서 고치지 않는다.
+- hook 자체(`.claude/`)와 이 파일을 끄거나 고치지 않는다. 규칙 변경은 리더가 PR로 한다.
+- `AGENTSCOPE_ROLE`이 비어 있으면 리더 전용 파일만 막힌다. 사용자에게 설정하라고 한 번 알린다.
+
 ## 작업 방식
 
 - Python 3.11 + uv. 의존성은 `uv add`로만 추가한다.
