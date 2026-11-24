@@ -10,6 +10,6 @@
 | 파일 | 내용 | 상태 |
 |---|---|---|
 | `server.py` | `ToolServer` (http.server, 요청마다 http_server Span), `rank()` 단어 겹침 검색 | 완성 |
-| `server.py` | `ToolServer.handle_search()` 장애 주입 4종 | **TODO** |
+| `server.py` | `ToolServer.handle_search()` 장애 주입 4종 | 완성 |
 
 TODO(확장): 검색 품질 높이기 (BM25 등), 도구 종류 늘리기 (예: 계산기) — `contracts`의 `gen_ai.tool.name`도 같이.

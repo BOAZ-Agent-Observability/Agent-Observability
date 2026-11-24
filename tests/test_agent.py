@@ -17,7 +17,6 @@ def test_rank_prefers_title_overlap():
     assert hits[0][0] == "Scott Derrickson"
 
 
-@pytest.mark.skip(reason="TODO(역할1): ToolServer.handle_search 장애 주입 구현 후 skip을 지운다")
 @pytest.mark.parametrize(
     ("fault", "attempt", "status", "n_hits"),
     [
@@ -41,9 +40,6 @@ def test_tool_server_faults(stack, fault, attempt, status, n_hits):
         assert len(r.json()["hits"]) == n_hits
 
 
-@pytest.mark.skip(
-    reason="TODO(역할1): SearchClient.search, agent.loop._solve·_search 구현 후 skip을 지운다"
-)
 @pytest.mark.parametrize(
     ("fault", "n_tool", "tool_errors", "tool_retries"),
     [

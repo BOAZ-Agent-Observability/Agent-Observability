@@ -10,7 +10,7 @@
 | 파일 | 내용 | 상태 |
 |---|---|---|
 | `llm.py` | `OpenRouterClient` (provider 고정, 백오프, 시도마다 Span), `MockLLM`, `Pricing` | 완성 |
-| `tools.py` | `SEARCH_TOOL` 정의, `SearchClient.search()` (도구 서버 호출 + 재시도) | **TODO** `search` |
-| `loop.py` | `run_question()`, `_chat()` (완성, 참고용 예시), `_solve()`, `_search()` | **TODO** `_solve`, `_search` |
+| `tools.py` | `SEARCH_TOOL` 정의, `SearchClient.search()` (도구 서버 호출 + 재시도) | 완성 |
+| `loop.py` | `run_question()`, `_chat()`, `_solve()`, `_search()` | 완성 |
 
 문단 10개를 프롬프트에 넣지 않는다. search로만 보여준다.

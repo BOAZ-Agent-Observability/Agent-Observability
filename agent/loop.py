@@ -51,21 +51,30 @@ def run_question(item: dict, llm, tools: SearchClient, run_id: str, fault: Fault
 
 
 def _solve(item: dict, llm, tools: SearchClient, fault: Fault) -> str:
-    """TODO(역할1): tool calling 루프.
+    """tool calling 루프. LLM이 답하면 끝, search를 부르면 실행해 결과를 돌려준다.
 
-    messages = [system: SYSTEM_PROMPT, user: item["question"]]
-    MAX_STEPS번까지:
-      - 마지막 단계면 user: LAST_STEP을 붙인다
-      - msg = _chat(llm, messages, [SEARCH_TOOL])
-      - tool_calls가 없으면 return _clean(msg["content"])
-      - 있으면 assistant 메시지(tool_calls 포함)를 붙이고, 호출마다
-        query = json.loads(arguments)["query"] (깨졌으면 "") → _search(...) 결과를
-        {"role": "tool", "tool_call_id": ..., "content": 결과}로 붙인다
-    끝까지 답이 없으면 raise NoAnswer
-    확인: uv run python scripts/run_agent.py --mock --fixtures, tests/test_agent.py
+    MAX_STEPS번 안에 답이 없으면 NoAnswer.
     """
-    _ = (json, SEARCH_TOOL, LAST_STEP, MAX_STEPS)
-    raise NotImplementedError("TODO(역할1): agent.loop._solve")
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": item["question"]},
+    ]
+    for step in range(MAX_STEPS):
+        if step == MAX_STEPS - 1:
+            messages.append({"role": "user", "content": LAST_STEP})
+        msg = _chat(llm, messages, [SEARCH_TOOL])
+        calls = msg.get("tool_calls")
+        if not calls:
+            return _clean(msg.get("content"))
+        messages.append({"role": "assistant", "content": msg.get("content"), "tool_calls": calls})
+        for call in calls:
+            try:
+                query = str(json.loads(call["function"]["arguments"])["query"])
+            except (ValueError, KeyError, TypeError):
+                query = ""  # 깨진 인자도 빈 검색으로 돌려 LLM이 다시 고르게 한다
+            result = _search(tools, item["id"], query, fault)
+            messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+    raise NoAnswer
 
 
 def _chat(llm, messages: list[dict], tools: list[dict] | None = None) -> dict:
@@ -102,17 +111,28 @@ def _search(tools: SearchClient, question_id: str, query: str, fault: Fault) -> 
     """execute_tool Span 하나. 결과를 LLM에 보여 줄 텍스트로 (Span에는 제목만).
 
     도구가 실패해도 예외를 올리지 않고 LLM에게 실패를 알린다 (요청은 계속된다).
-
-    TODO(역할1): 위 _chat()과 같은 모양으로.
-      `with tool_span("search") as span:` 안에서 tools.search(question_id, query, fault)
-      - ToolError면 span.set(ExecuteToolAttrs(http_status, retry_count, error_type))
-        → "Error: search failed (<error_type>)." 를 돌려준다
-      - 성공이면 span.set(ExecuteToolAttrs(retrieved_titles=[제목들], http_status, retry_count))
-      - 결과가 비었으면 "No results.", 아니면 "제목: 본문"을 빈 줄로 이어 돌려준다
-      MockLLM은 "Error"·"No results"로 시작하는 결과를 보면 다시 검색한다 (반복 호출 재현).
+    MockLLM은 "Error"·"No results"로 시작하는 결과를 보면 다시 검색한다 (반복 호출 재현).
     """
-    _ = (tool_span, ToolError, ExecuteToolAttrs)
-    raise NotImplementedError("TODO(역할1): agent.loop._search")
+    with tool_span("search") as span:
+        try:
+            result = tools.search(question_id, query, fault)
+        except ToolError as e:
+            span.set(
+                ExecuteToolAttrs(
+                    http_status=e.status, retry_count=e.retries, error_type=e.error_type
+                )
+            )
+            return f"Error: search failed ({e.error_type})."
+        span.set(
+            ExecuteToolAttrs(
+                retrieved_titles=[title for title, _ in result.hits],
+                http_status=result.status,
+                retry_count=result.retries,
+            )
+        )
+    if not result.hits:
+        return "No results."
+    return "\n\n".join(f"{title}: {text}" for title, text in result.hits)
 
 
 def _clean(text: str | None) -> str:

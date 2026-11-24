@@ -57,20 +57,31 @@ class SearchClient:
     def search(self, question_id: str, query: str, fault: Fault = Fault.NONE) -> SearchResult:
         """그 질문의 문단 10개 안에서 찾아 (제목, 본문) 2개. 5xx·시간 초과는 재시도.
 
-        TODO(역할1): agent/llm.py의 OpenRouterClient.chat()과 같은 모양으로 구현한다.
-          - body = {"question_id", "query", "k": 2}를 POST SEARCH_PATH
-          - 시도마다(attempt = 0..MAX_RETRIES): 두 번째부터 BACKOFF_S * 2**(attempt-1) 대기
-            `with http_client_span("POST", SEARCH_PATH, attempt) as http:` 안에서
-            headers = inject_headers({FAULT_HEADER: fault.value, ATTEMPT_HEADER: str(attempt)})
-            → 도구 서버 Span이 이 시도의 자식이 된다
-            결과는 http.set(_attempt(attempt, 상태, 200이 아니면 str(상태)))
-          - 200이면 SearchResult(hits, 200, attempt)
-          - 시간 초과·RETRY_STATUS면 재시도, 그 밖의 상태는 바로 중단
-          - 끝까지 실패하면 ToolError(error_type, status, 재시도 횟수)
-        확인: tests/test_agent.py::test_agent_trace_per_fault
+        시도마다 http_client Span. 실패하면 ToolError. OpenRouterClient.chat()과 같은 모양.
         """
-        _ = (time, httpx, http_client_span, inject_headers, ATTEMPT_HEADER, FAULT_HEADER)
-        raise NotImplementedError("TODO(역할1): SearchClient.search")
+        body = {"question_id": question_id, "query": query, "k": 2}
+        error, status = "unknown", None
+        for attempt in range(MAX_RETRIES + 1):
+            if attempt:
+                time.sleep(BACKOFF_S * 2 ** (attempt - 1))
+            with http_client_span("POST", SEARCH_PATH, attempt) as http:
+                # 이 Span 안에서 넣어야 도구 서버 Span이 이 시도의 자식이 된다
+                headers = inject_headers({FAULT_HEADER: fault.value, ATTEMPT_HEADER: str(attempt)})
+                try:
+                    r = self._http.post(SEARCH_PATH, json=body, headers=headers)
+                except httpx.TimeoutException:
+                    error, status = "timeout", None
+                    http.set(_attempt(attempt, None, error))
+                    continue
+                ok = r.status_code == 200
+                http.set(_attempt(attempt, r.status_code, None if ok else str(r.status_code)))
+            if ok:
+                hits = [(h["title"], h["text"]) for h in r.json()["hits"]]
+                return SearchResult(hits, 200, attempt)
+            error, status = str(r.status_code), r.status_code
+            if r.status_code not in RETRY_STATUS:
+                break
+        raise ToolError(error, status, attempt)
 
     def close(self) -> None:
         self._http.close()
