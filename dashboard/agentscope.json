@@ -516,16 +516,764 @@
       ]
     },
     {
+      "id": 9,
+      "type": "timeseries",
+      "title": "① 단계별 p95 지연",
+      "description": "invoke_agent(요청 전체)·chat(LLM)·execute_tool(도구) Span 시간의 p95. 어느 단계가 느린가?",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "max",
+            "mean"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, gen_ai_operation_name) (rate(gen_ai_client_operation_duration_seconds_bucket{agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__rate_interval])))",
+          "legendFormat": "{{gen_ai_operation_name}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "② 처리량 · 오류율",
+      "description": "왼쪽: 초당 요청 수. 오른쪽: 요청 오류율(답을 못 냄)과 도구 오류율(재시도 끝에 실패한 도구 호출). 언제 오류가 났나?",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*오류율"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "요청 오류율"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "도구 오류율"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum(rate(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__rate_interval]))",
+          "legendFormat": "처리량 (요청/s)",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "(sum(rate(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", error_type!=\"\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__rate_interval])) or sum(rate(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__rate_interval])) * 0) / sum(rate(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__rate_interval]))",
+          "legendFormat": "요청 오류율",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "(sum(rate(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"execute_tool\", error_type!=\"\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__rate_interval])) or sum(rate(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"execute_tool\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__rate_interval])) * 0) / sum(rate(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"execute_tool\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__rate_interval]))",
+          "legendFormat": "도구 오류율",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "barchart",
+      "title": "③ 장애별 시간 분해 (요청당 평균)",
+      "description": "요청 하나에 chat(LLM)과 execute_tool(도구, 재시도 포함)이 쓴 평균 시간. 장애가 시간을 어디에 더했나?",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "장애",
+        "stacking": "normal",
+        "showValue": "auto",
+        "barWidth": 0.7,
+        "groupWidth": 0.7,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_sum{gen_ai_operation_name=\"chat\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range])) / sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_sum{gen_ai_operation_name=\"execute_tool\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range])) / sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "agentscope_fault": "장애",
+              "Value #A": "chat (LLM)",
+              "Value #B": "execute_tool (도구)"
+            },
+            "indexByName": {
+              "agentscope_fault": 0
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "장애"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "④ 장애별 비교 — 평균 응답 시간 · 요청당 재시도 · 요청당 도구 호출",
+      "description": "선택한 기간의 실행별 누적값. 요청당 도구 호출이 3 이상이면 같은 도구를 반복 호출한 것으로 본다 (trace 단위 반복은 Jaeger에서 확인).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "요청 수"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "평균 응답 시간"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 5
+                    },
+                    {
+                      "color": "red",
+                      "value": 10
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "요청당 재시도"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.5
+                    },
+                    {
+                      "color": "red",
+                      "value": 2
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "요청당 도구 호출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 3
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_sum{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range])) / sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "C",
+          "expr": "(sum by (agentscope_fault) (max_over_time(agentscope_retries_total{agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range])) or sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range])) * 0) / sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "D",
+          "expr": "sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"execute_tool\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range])) / sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "agentscope_fault": "장애",
+              "Value #A": "요청 수",
+              "Value #B": "평균 응답 시간",
+              "Value #C": "요청당 재시도",
+              "Value #D": "요청당 도구 호출"
+            },
+            "indexByName": {
+              "agentscope_fault": 0
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "장애"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "barchart",
+      "title": "⑤ 장애별 요청당 토큰 (입력 / 출력)",
+      "description": "요청 하나가 쓴 평균 입력·출력 토큰 (chat 합). 장애가 토큰을 더 쓰게 했나?",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xField": "장애",
+        "stacking": "normal",
+        "showValue": "auto",
+        "barWidth": 0.7,
+        "groupWidth": 0.7,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (agentscope_fault) (max_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"input\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range])) / sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "sum by (agentscope_fault) (max_over_time(gen_ai_client_token_usage_sum{gen_ai_token_type=\"output\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range])) / sum by (agentscope_fault) (max_over_time(gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name=\"invoke_agent\", agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range]))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "agentscope_fault": "장애",
+              "Value #A": "입력",
+              "Value #B": "출력"
+            },
+            "indexByName": {
+              "agentscope_fault": 0
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "장애"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "⑥ 누적 예상 비용 (장애별)",
+      "description": ".env의 단가 × 토큰. 기간 안에서 실행별 누적값을 장애별로 쌓았다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 40,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "decimals": 4
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum by (agentscope_fault) (max_over_time(agentscope_usage_cost_usd_total{agentscope_run_id=~\"$run_id\", agentscope_fault=~\"$fault\"}[$__range]))",
+          "legendFormat": "{{agentscope_fault}}",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
       "id": 8,
       "type": "table",
-      "title": "최근 요청 Trace (Jaeger) — Trace ID를 누르면 실행 흐름",
+      "title": "⑦ 요청 Trace (invoke_agent 루트) — Trace ID를 누르면 실행 흐름",
       "datasource": {
         "type": "jaeger",
         "uid": "jaeger"
       },
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 29,
         "w": 24,
         "h": 10
       },
@@ -544,12 +1292,45 @@
       ],
       "fieldConfig": {
         "defaults": {},
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "걸린 시간"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "µs"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "showHeader": true
-      }
+      },
+      "description": "agentscope-agent의 invoke_agent agentscope Span이 루트인 trace (= 사용자 요청 하나). Jaeger 태그 검색은 정확히 같은 값만 받으므로 run_id·장애 변수 대신 Jaeger 링크에서 agentscope.run_id / agentscope.fault 태그로 거른다.",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "traceName": true
+            },
+            "renameByName": {
+              "traceID": "Trace ID",
+              "startTime": "시작",
+              "duration": "걸린 시간"
+            }
+          }
+        }
+      ]
     }
   ],
-  "description": "TODO(역할4): 단계별 p95 지연, 처리량·오류, 장애별 비교, 토큰·비용 패널 (dashboard/README.md)"
+  "description": "AgentScope: 요청·단계·장애별 지연, 오류, 재시도, 토큰, 비용 (dashboard/README.md)"
 }
