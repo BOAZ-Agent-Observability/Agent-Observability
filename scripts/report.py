@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 
 from analysis.breakdown import analyze
 from analysis.report import print_report
-from analysis.traces import load_spans
+from analysis.traces import IncompleteTraceFile, load_spans
 from data.hotpotqa import load_fixture, load_sample
 from eval.score import print_scores, score
 
@@ -29,8 +29,13 @@ def main() -> None:
     args = parser.parse_args()
     load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-    reports = analyze(load_spans(args.run_id, args.source))
-    print_report(args.run_id, reports)
+    try:
+        spans = load_spans(args.run_id, args.source)
+        reports = analyze(spans)
+    except (IncompleteTraceFile, ValueError) as exc:
+        parser.exit(1, f"{exc}\n")
+    trace_count = len({span.trace_id for span in spans})
+    print_report(args.run_id, reports, unrooted_traces=trace_count - len(reports))
     if args.eval and reports:
         print()
         print_scores(score(reports, load_fixture() if args.fixtures else load_sample()))

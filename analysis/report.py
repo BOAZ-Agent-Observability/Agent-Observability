@@ -13,17 +13,24 @@ def _row(name: str, s: dict) -> str:
     )
 
 
-def print_report(run_id: str, reports: list[TraceReport]) -> None:
+def print_report(run_id: str, reports: list[TraceReport], *, unrooted_traces: int = 0) -> None:
+    if unrooted_traces:
+        print(f"루트 Span이 아직 확인되지 않은 Trace {unrooted_traces}개")
     if not reports:
-        print(f"{run_id}: 찾은 trace가 없다 (Collector→Jaeger로 넘어가는 데 몇 초 걸릴 수 있다)")
+        print(f"{run_id}: 보고할 요청 Span이 없다 (저장소 도착까지 시간이 걸릴 수 있다)")
         return
     summary = summarize(reports)
     s = summary["all"]
     print(f"run_id {run_id}")
     print(
-        f"요청 {s['requests']}건 · 실패 {s['errors']}건 ({s['errors'] / s['requests']:.0%}) · "
+        f"조회된 요청 {s['requests']}건 · 실패 {s['errors']}건 "
+        f"({s['errors'] / s['requests']:.0%}) · "
         f"p50 {s['p50_ms'] / 1000:.2f}s · p95 {s['p95_ms'] / 1000:.2f}s · "
         f"토큰 {s['tokens']:,} · 예상 비용 ${s['cost_usd']:.5f}"
+    )
+    print(
+        f"조회된 도구 시간 초과 {s['tool_timeouts']}건 · 영향받은 요청 {s['timeout_traces']}건 · "
+        f"그중 답변 반환 {s['answered_timeout_traces']}건"
     )
     total = sum(s["parts_ms"].values()) or 1
     print(
