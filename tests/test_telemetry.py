@@ -40,7 +40,6 @@ def test_exception_sets_error_type_and_status(runs_dir):
     assert "secret" not in json.dumps(span)
 
 
-@pytest.mark.skip(reason="TODO(역할2): telemetry.spans._record_metrics 구현 후 skip을 지운다")
 def test_span_end_records_metrics(runs_dir):
     tel = _setup()
     with agent_span("q1", "mock", RUN_ID, Fault.TOOL_FLAKY), chat_span("mock", "mock") as step:

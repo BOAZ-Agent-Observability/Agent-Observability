@@ -96,19 +96,37 @@ def _span(
 def _record_metrics(tel: Telemetry, attrs: SpanAttrs, seconds: float) -> None:
     """Span이 끝날 때 계약 모델 → 메트릭. http_* Span은 메트릭을 남기지 않는다.
 
-    TODO(역할2): 지금은 아무것도 기록하지 않는다 (다른 역할의 Span이 깨지지 않게 예외 대신 return).
-    contracts/span_schema.md의 '메트릭' 표대로 구현한다:
-      1. attrs가 InvokeAgentAttrs / ChatAttrs / ExecuteToolAttrs가 아니면 return
-      2. 라벨 = MetricAttrs(operation_name, fault, error_type,
-                           request_model 또는 tool_name).otel()
-         fault는 InvokeAgentAttrs면 attrs.fault, 아니면 _fault.get() (agent_span이 넣어 둔 값)
-      3. tel.instruments["duration"].record(seconds, 라벨)            — 세 종류 모두
-      4. ChatAttrs: tokens를 input/output 따로 (라벨에 token_type), cost_usd가 있으면 cost.add
-      5. ChatAttrs·ExecuteToolAttrs: retry_count > 0이면 retries.add
-    확인: tests/test_telemetry.py::test_span_end_records_metrics의 skip을 지우고 통과시킨다.
+    contracts/span_schema.md '메트릭' 표:
+      - duration: invoke_agent·chat·execute_tool 모두
+      - tokens: chat (input·output 따로, 라벨 gen_ai.token.type)
+      - cost: chat (cost_usd가 있을 때)
+      - retries: chat·execute_tool (retry_count > 0일 때)
+    라벨의 fault는 invoke_agent면 자기 값, 자식 Span이면 agent_span이 넣어 둔 값.
     """
-    _ = (tel, attrs, seconds, MetricAttrs, _fault)  # TODO(역할2) 구현하면 이 줄을 지운다
-    return
+    if not isinstance(attrs, InvokeAgentAttrs | ChatAttrs | ExecuteToolAttrs):
+        return
+
+    fault = attrs.fault if isinstance(attrs, InvokeAgentAttrs) else _fault.get()
+    labels = MetricAttrs(
+        operation_name=attrs.operation_name,
+        request_model=getattr(attrs, "request_model", None),
+        tool_name=getattr(attrs, "tool_name", None),
+        fault=fault,
+        error_type=attrs.error_type,
+    )
+    base = labels.otel()
+    tel.instruments["duration"].record(seconds, base)
+
+    if isinstance(attrs, ChatAttrs):
+        for token_type, count in (("input", attrs.input_tokens), ("output", attrs.output_tokens)):
+            if count is not None:
+                typed = labels.model_copy(update={"token_type": token_type}).otel()
+                tel.instruments["tokens"].record(count, typed)
+        if attrs.cost_usd is not None:
+            tel.instruments["cost"].add(attrs.cost_usd, base)
+
+    if not isinstance(attrs, InvokeAgentAttrs) and attrs.retry_count > 0:
+        tel.instruments["retries"].add(attrs.retry_count, base)
 
 
 # ── 에이전트 쪽 ────────────────────────────────────────────
