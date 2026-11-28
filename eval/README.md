@@ -10,7 +10,7 @@
 |---|---|---|
 | `metrics.py` | HotpotQA 공식 정규화, EM, F1 | 완성 |
 | `score.py` | `classify()` 실패 유형 판정표, `print_scores()` | 완성 |
-| `score.py` | `score()`: 요청마다 EM/F1/실패 유형 | **TODO** |
+| `score.py` | `score()`: 요청마다 EM/F1/실패 유형 | 완성 |
 
 정답 기준: **EM=1** (공식 정규화 후 완전 일치).
 TODO(확장): LLM 평가자, 채점 결과를 메트릭으로 내보내 대시보드에 올리기 (계약에 메트릭 추가 필요 → 리더).
