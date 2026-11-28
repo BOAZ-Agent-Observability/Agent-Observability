@@ -116,6 +116,8 @@ def read_jaeger(run_id: str, url: str) -> list[Span]:
 
 def parse_jaeger(payload: dict) -> list[Span]:
     """Jaeger 조회 결과를 파일과 동일한 Span으로 변환한다."""
+    if payload.get("errors"):
+        raise ValueError("Jaeger 조회 결과에 오류가 포함됐다")
     spans = []
     for trace in payload.get("data") or []:
         processes = trace["processes"]

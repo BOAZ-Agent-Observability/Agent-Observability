@@ -1,14 +1,17 @@
 """분석: fixtures/spans.jsonl(장애 5종 요청 하나씩)을 지연 분해·반복 호출로 읽는지."""
 
 import shutil
+import sys
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 
 from analysis.breakdown import analyze, summarize
 from analysis.traces import IncompleteTraceFile, parse_jaeger, read_files
 from contracts.models import ExecuteToolAttrs
+from scripts import report
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -109,3 +112,23 @@ def test_partial_trace_file_requires_a_complete_record(tmp_path):
         read_files(tmp_path)
     path.write_bytes(first + b"\n")
     assert len(read_files(tmp_path)) == 1
+
+
+def test_jaeger_response_errors_do_not_become_an_empty_report():
+    assert parse_jaeger({"data": [], "errors": []}) == []
+    with pytest.raises(ValueError, match="Jaeger 조회 결과에 오류"):
+        parse_jaeger({"data": [], "errors": [{"msg": "backend failure"}]})
+
+
+def test_report_exits_with_machine_readable_status_when_jaeger_is_unavailable(monkeypatch, capsys):
+    def unavailable(*_args):
+        raise httpx.ConnectError("internal connection detail")
+
+    monkeypatch.setattr(report, "load_spans", unavailable)
+    monkeypatch.setattr(sys, "argv", ["report", "20261118_mock_100000", "--source", "jaeger"])
+    with pytest.raises(SystemExit) as exc:
+        report.main()
+    out = capsys.readouterr()
+    assert exc.value.code == 1
+    assert not out.out and "Jaeger를 조회할 수 없다" in out.err
+    assert "internal connection detail" not in out.err
