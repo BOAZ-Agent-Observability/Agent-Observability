@@ -33,15 +33,34 @@ def classify(answer: str | None, correct: bool, retrieval_hit: bool) -> str:
 def score(reports: list[TraceReport], items: list[dict]) -> list[dict]:
     """요청마다 {trace_id, fault, ok, em, f1, failure_type}. 정답 기준: EM=1.
 
-    TODO(역할4): items(HotpotQA)에서 question_id로 정답과 근거 제목(supporting_facts.title)을 찾고
-      - 답이 없으면 em=f1=0
-      - retrieval_hit = 근거 제목 ⊆ report.retrieved_titles
-      - failure_type = classify(answer, em == 1.0, retrieval_hit)
-      정답 데이터에 없는 question_id는 건너뛴다.
-    확인: tests/test_eval.py::test_score_counts_ok_but_wrong
+    - items(HotpotQA)에서 question_id로 정답과 근거 제목(supporting_facts.title)을 찾는다.
+    - 답이 없으면 em=f1=0.
+    - retrieval_hit = 근거 제목 ⊆ report.retrieved_titles
+    - failure_type = classify(answer, em == 1.0, retrieval_hit)
+    - 정답 데이터에 없는 question_id는 건너뛴다.
     """
-    _ = (exact_match, f1)
-    raise NotImplementedError("TODO(역할4): eval.score.score")
+    by_id = {item["id"]: item for item in items}
+    rows = []
+    for report in reports:
+        item = by_id.get(report.question_id)
+        if item is None:
+            continue
+        gold = item["answer"]
+        answer = report.answer
+        em = exact_match(answer, gold) if answer is not None else 0.0
+        f1_score = f1(answer, gold) if answer is not None else 0.0
+        retrieval_hit = set(item["supporting_facts"]["title"]) <= report.retrieved_titles
+        rows.append(
+            {
+                "trace_id": report.trace_id,
+                "fault": report.fault,
+                "ok": report.ok,
+                "em": em,
+                "f1": f1_score,
+                "failure_type": classify(answer, em == 1.0, retrieval_hit),
+            }
+        )
+    return rows
 
 
 def print_scores(rows: list[dict]) -> None:

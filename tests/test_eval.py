@@ -15,7 +15,6 @@ def test_metrics_follow_official_rules():
     assert f1("Chief of Protocol of the US", "Chief of Protocol") == pytest.approx(0.75)
 
 
-@pytest.mark.skip(reason="TODO(역할4): eval.score.score 구현 후 skip을 지운다")
 def test_score_counts_ok_but_wrong():
     item = ITEMS[0]  # 정답 yes, 근거 Scott Derrickson·Ed Wood
     base = {"fault": "none", "error_type": None, "total_ms": 1.0}
