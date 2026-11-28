@@ -1,4 +1,4 @@
-# Grafana 알림 (provisioning): 예시 규칙 1개 → Slack. 나머지는 TODO(역할4).
+# Grafana 알림 (provisioning): 규칙 4개 → Slack (요청 실패율, 도구 p95, 시간당 비용, 반복 호출).
 # 받을 곳은 .env의 SLACK_WEBHOOK_URL (Slack 앱의 Incoming Webhook 주소).
 apiVersion: 1
 
@@ -56,8 +56,117 @@ groups:
               expression: B
               conditions: [{ evaluator: { type: gt, params: [0.2] } }]
 
-      # TODO(역할4): 규칙 더 만들기 (같은 모양으로 data의 expr와 threshold만 바꾼다)
-      #   - 도구 호출 p95 5초 초과:
-      #       histogram_quantile(0.95, sum by (le) (rate(gen_ai_client_operation_duration_seconds_bucket{gen_ai_operation_name="execute_tool"}[5m]))) > 5
-      #   - 시간당 예상 비용 1달러 초과:  sum(increase(agentscope_usage_cost_usd_total[1h])) > 1
-      #   - 반복 호출 (요청당 도구 호출 3회 이상)
+      # 아래 규칙들의 증가량은 rate()/increase() 대신 `(x - x offset W) or x`로 센다.
+      # 실행·장애마다 시리즈가 새로 생기고(run_id, fault 라벨), 짧은 장애 구간은 5초 스크레이프 한두 번에 끝난다.
+      # rate()/increase()는 새 시리즈의 첫 값을 0에서 오른 것으로 치지 않아 크게 덜 센다
+      # (확인: --plan 두 번의 비용 $0.0142를 increase()는 $0.0088로 셌다). `or x`가 새 시리즈를 0부터 센다.
+
+      - uid: tool-p95-latency
+        title: 도구 호출 p95 5초 초과
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: 장애 {{ $labels.agentscope_fault }}에서 최근 5분 도구(execute_tool) 호출 p95가 {{ printf "%.1f" $values.B.Value }}초다 (기준 5초). 대시보드 ① 단계별 p95, Jaeger에서 느린 execute_tool search를 본다.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # 버킷 경계가 2.56 / 5.12 / 10.24초라서 기본 TOOL_FAULT_LATENCY_S=3이면 p95가 5.12 아래에 머문다.
+              # 데모에서 울리려면 .env에 TOOL_FAULT_LATENCY_S=6을 두고 tool_latency 장애를 돌린다.
+              # 장애별로 p95를 따로 낸다 (sum by le, agentscope_fault). 다 합치면 빠른 none 호출이 섞여 느린 장애가 묻히고,
+              # 어느 장애가 느린지도 알림에 안 나온다. 장애마다 알림이 따로 뜬다.
+              expr: >-
+                histogram_quantile(0.95, sum by (le, agentscope_fault) (
+                  (gen_ai_client_operation_duration_seconds_bucket{gen_ai_operation_name="execute_tool"}
+                   - gen_ai_client_operation_duration_seconds_bucket{gen_ai_operation_name="execute_tool"} offset 5m)
+                  or gen_ai_client_operation_duration_seconds_bucket{gen_ai_operation_name="execute_tool"}))
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [5] } }]
+
+      - uid: cost-per-hour
+        title: 시간당 예상 비용 초과
+        condition: C
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: 최근 1시간 예상 비용이 {{ printf "$%.4f" $values.B.Value }}다. 대시보드 ⑥ 누적 예상 비용에서 어느 장애·실행이 썼는지 본다.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # max_over_time: Collector는 실행이 끝나고 30분 뒤 시리즈를 내보내지 않는다 (metric_expiration).
+              # 지금 값만 보면 1시간 안에 끝난 실행의 비용이 빠진다.
+              expr: >-
+                sum(
+                  (max_over_time(agentscope_usage_cost_usd_total[1h]) - agentscope_usage_cost_usd_total offset 1h)
+                  or max_over_time(agentscope_usage_cost_usd_total[1h]))
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              # 데모값 $0.005: --mock --plan 한 번(100건)이 약 $0.0071이라 한 번 돌리면 울린다. --fixtures 4건(약 $0.0003)으로는 안 울린다.
+              # 운영 권장값 $1: .env 단가(입력 $0.10 / 출력 $0.30 per 1M 토큰)에서 시간당 약 1만 4천 건(mock 크기 요청)에 해당한다.
+              #   실제 LLM은 검색 문단이 붙어 요청당 토큰이 더 많으니, 첫 실험의 ⑥ 값을 보고 평소의 2~3배로 맞춘다.
+              conditions: [{ evaluator: { type: gt, params: [0.005] } }]
+
+      - uid: tool-repeat-calls
+        title: 반복 호출 (요청당 도구 호출 3회 초과)
+        condition: C
+        for: 30s
+        noDataState: OK
+        execErrState: Error
+        annotations:
+          summary: 장애 {{ $labels.agentscope_fault }}에서 최근 5분 요청당 도구 호출이 {{ $values.B }}회다 (기준 3회). 대시보드 ④, Jaeger에서 같은 search를 반복한 trace를 본다.
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # 근사: 진짜 반복 호출(한 trace 안에서 같은 도구를 같은 인자로 또 부름)은 trace 단위로만 판정할 수 있다.
+              # Prometheus에는 trace 구분이 없어 5분 동안의 execute_tool 수 ÷ invoke_agent 수(평균)로 대신한다.
+              # 그래서 몇 요청만 반복해도 평균이 3을 못 넘으면 놓치고, tool_error처럼 실패 뒤 다시 부르는 경우도 잡힌다.
+              # 장애별로 나눠(sum by agentscope_fault) 장애마다 알림이 따로 뜬다.
+              # 분모 > 0: 장애 구간이 시작될 때 도구 호출은 세졌는데 요청(invoke_agent)이 아직 안 끝나 0으로 나누면 +Inf가 되어 잘못 울린다.
+              expr: >-
+                sum by (agentscope_fault) (
+                  (gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name="execute_tool"}
+                   - gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name="execute_tool"} offset 5m)
+                  or gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name="execute_tool"})
+                / (sum by (agentscope_fault) (
+                  (gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name="invoke_agent"}
+                   - gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name="invoke_agent"} offset 5m)
+                  or gen_ai_client_operation_duration_seconds_count{gen_ai_operation_name="invoke_agent"}) > 0)
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [3] } }]
