@@ -90,17 +90,15 @@ class ToolServer:
         self.httpd.server_close()
 
     def handle_search(self, body: dict, fault: Fault, attempt: int) -> tuple[int, dict]:
-        """(HTTP 상태, 응답 본문). 장애 주입은 여기서만.
-
-        TODO(역할1): 장애 주입. 지금은 fault를 무시하고 늘 정상 응답한다.
-        contracts/README.md '실험 계획' 표대로:
-          tool_error   → 500 {"error": "injected"}
-          tool_flaky   → attempt < FLAKY_FAILS면 503, 그다음은 정상
-          tool_latency → time.sleep(latency_s()) 후 정상
-          tool_loop    → 200 {"hits": []}  (빈 결과 → 에이전트가 다시 검색한다)
-        확인: tests/test_agent.py::test_tool_server_faults
-        """
-        _ = (fault, attempt, time, latency_s, FLAKY_FAILS)
+        """(HTTP 상태, 응답 본문). 장애 주입은 여기서만 (contracts/README.md '실험 계획')."""
+        if fault is Fault.TOOL_ERROR:
+            return 500, {"error": "injected"}
+        if fault is Fault.TOOL_FLAKY and attempt < FLAKY_FAILS:
+            return 503, {"error": "injected"}
+        if fault is Fault.TOOL_LATENCY:
+            time.sleep(latency_s())
+        if fault is Fault.TOOL_LOOP:
+            return 200, {"hits": []}  # 빈 결과 → 에이전트가 다시 검색한다
         item = self.items.get(body.get("question_id"))
         if item is None:
             return 404, {"error": "unknown question_id"}
