@@ -13,10 +13,11 @@ from pathlib import Path
 
 import httpx
 
-from contracts.models import SERVICE_AGENT, ExecuteToolAttrs, span_type
+from contracts.models import RUN_ID_RE, SERVICE_AGENT, ExecuteToolAttrs, InvokeAgentAttrs, span_type
 from telemetry import otel
 
 TITLES_KEY = ExecuteToolAttrs.model_fields["retrieved_titles"].alias
+RUN_ID_KEY = InvokeAgentAttrs.model_fields["run_id"].alias
 LOOKBACK_S = 7 * 24 * 3600  # Jaeger에서 찾을 기간
 
 
@@ -38,7 +39,13 @@ class Span:
         return span_type(self.attrs, self.kind)
 
 
+class IncompleteTraceFile(Exception):
+    """A JSONL writer has not completed the closing record."""
+
+
 def load_spans(run_id: str, source: str | None = None) -> list[Span]:
+    if not RUN_ID_RE.fullmatch(run_id):
+        raise ValueError("run_id 형식은 날짜_모델_시분초다")
     source = source or ("file" if otel.backend() == "file" else "jaeger")
     if source == "file":
         return read_files(otel.run_dir(run_id))
@@ -59,9 +66,17 @@ def _us(iso: str) -> int:
 def read_files(folder: Path) -> list[Span]:
     spans = []
     for path in sorted(folder.glob("*.spans.jsonl")):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if line:
-                spans.append(parse_sdk_json(json.loads(line)))
+        with path.open("rb") as stream:
+            for line in stream:
+                if not line.rstrip(b"\r\n"):
+                    continue
+                try:
+                    raw = json.loads(line.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    if not line.endswith(b"\n"):
+                        raise IncompleteTraceFile(f"{path.name}: 마지막 Span 기록 중") from exc
+                    raise ValueError(f"{path.name}: 손상된 Span 레코드") from exc
+                spans.append(parse_sdk_json(raw))
     return spans
 
 
@@ -88,7 +103,7 @@ def read_jaeger(run_id: str, url: str) -> list[Span]:
     now_us = int(time.time() * 1_000_000)
     params = {
         "service": SERVICE_AGENT,
-        "tags": json.dumps({"agentscope.run_id": run_id}),
+        "tags": json.dumps({RUN_ID_KEY: run_id}),
         "start": now_us - LOOKBACK_S * 1_000_000,
         "end": now_us,
         "limit": 10000,
@@ -100,16 +115,37 @@ def read_jaeger(run_id: str, url: str) -> list[Span]:
 
 
 def parse_jaeger(payload: dict) -> list[Span]:
-    """Jaeger /api/traces 응답 → Span.
-
-    TODO(역할3): 응답 모양
-      {"data": [{"traceID", "spans": [...], "processes": {pid: {"serviceName"}}}]}
-      - span: traceID, spanID, operationName, startTime(µs), duration(µs), processID,
-              references [{"refType": "CHILD_OF", "spanID": 부모}], tags [{"key", "value"}]
-      - kind는 태그 "span.kind" (없으면 internal)에서 꺼내고 attrs에서는 뺀다
-      - agentscope.retrieved_titles(string[])는 JSON 문자열로 오므로 json.loads로 되돌린다
-      - duration_ms = duration / 1000
-    확인: tests/test_analysis.py::test_parse_jaeger, 서버 켠 상태에서 scripts/report.py <run_id>
-    """
-    _ = TITLES_KEY
-    raise NotImplementedError("TODO(역할3): analysis.traces.parse_jaeger")
+    """Jaeger 조회 결과를 파일과 동일한 Span으로 변환한다."""
+    if payload.get("errors"):
+        raise ValueError("Jaeger 조회 결과에 오류가 포함됐다")
+    spans = []
+    for trace in payload.get("data") or []:
+        processes = trace["processes"]
+        for item in trace["spans"]:
+            attrs = {tag["key"]: tag["value"] for tag in item["tags"]}
+            kind = attrs.pop("span.kind", "internal")
+            if isinstance(attrs.get(TITLES_KEY), str):
+                attrs[TITLES_KEY] = json.loads(attrs[TITLES_KEY])
+            trace_id = item["traceID"]
+            parent = next(
+                (
+                    ref["spanID"]
+                    for ref in item.get("references") or []
+                    if ref["refType"] == "CHILD_OF" and ref.get("traceID", trace_id) == trace_id
+                ),
+                None,
+            )
+            spans.append(
+                Span(
+                    trace_id=trace_id,
+                    span_id=item["spanID"],
+                    parent_id=parent,
+                    name=item["operationName"],
+                    service=processes[item["processID"]]["serviceName"],
+                    kind=kind,
+                    start_us=item["startTime"],
+                    duration_ms=item["duration"] / 1000,
+                    attrs=attrs,
+                )
+            )
+    return spans

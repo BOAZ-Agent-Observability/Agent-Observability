@@ -8,8 +8,12 @@ from dataclasses import dataclass, field
 from statistics import quantiles
 
 from analysis.traces import Span
+from contracts.models import ChatAttrs, ExecuteToolAttrs, InvokeAgentAttrs
 
 LOOP_THRESHOLD = 3  # 한 요청에서 같은 도구를 이만큼 이상 부르면 반복 호출
+ROOT_FIELDS = InvokeAgentAttrs.model_fields
+CHAT_FIELDS = ChatAttrs.model_fields
+TOOL_FIELDS = ExecuteToolAttrs.model_fields
 
 PARTS = {
     "llm": "LLM 호출",
@@ -39,6 +43,7 @@ class TraceReport:
     parts: dict[str, float] = field(default_factory=dict)  # PARTS 키 → ms
     tool_calls: dict[str, int] = field(default_factory=dict)  # 도구 이름 → 호출 수
     retrieved_titles: set[str] = field(default_factory=set)
+    n_tool_timeouts: int = 0
 
     @property
     def ok(self) -> bool:
@@ -59,28 +64,72 @@ class TraceReport:
 
 
 def _retry_ms(span: Span, children: list[Span]) -> float:
-    """재시도에 쓴 시간 = Span 시간 − 마지막 HTTP 시도 시간.
-
-    마지막 시도 = http_client 자식 중 가장 늦게 시작한 것.
-
-    시도가 하나 이하면 0. TODO(역할3)
-    """
-    raise NotImplementedError("TODO(역할3): analysis.breakdown._retry_ms")
+    """호출 시간에서 마지막 HTTP 시도의 시간을 뺀다."""
+    attempts = [
+        child for child in children if child.kind == "client" and child.type == "http_client"
+    ]
+    if len(attempts) < 2:
+        return 0.0
+    last = max(attempts, key=lambda attempt: attempt.start_us)
+    return max(0.0, span.duration_ms - last.duration_ms)
 
 
 def analyze_trace(spans: list[Span]) -> TraceReport | None:
-    """한 trace의 Span들 → TraceReport. 루트(invoke_agent)가 없으면 None (실행이 중간에 죽음).
+    """저장소에 도착한 한 요청의 지연, 오류, 토큰과 비용을 집계한다."""
+    unique: dict[str, Span] = {}
+    for span in spans:
+        previous = unique.setdefault(span.span_id, span)
+        if previous != span:
+            raise ValueError(f"같은 span_id에 다른 원본 기록이 있다 ({span.span_id})")
 
-    TODO(역할3): 판정 규칙은 contracts/README.md '판정 규칙'.
-      - 루트 속성에서 question_id, fault, answer, error.type, 루트 duration → total_ms
-      - chat Span마다: n_llm, llm_retries(http.request.resend_count), 토큰, cost_usd,
-        parts["llm"] += 시간 − 재시도 시간, parts["llm_retry"] += 재시도 시간 (_retry_ms)
-      - execute_tool Span마다: n_tool, n_tool_errors(error.type 있음), tool_retries,
-        tool_calls[도구 이름] += 1, retrieved_titles 합집합, parts["tool"], parts["tool_retry"]
-      - parts["other"] = total_ms − 나머지 합 (음수면 0)
-    확인: tests/test_analysis.py::test_breakdown_per_fault (fixtures/spans.jsonl, 장애 5종)
-    """
-    raise NotImplementedError("TODO(역할3): analysis.breakdown.analyze_trace")
+    roots = [span for span in unique.values() if span.type == "invoke_agent"]
+    if not roots:
+        return None
+    if len(roots) != 1:
+        raise ValueError(f"trace에 invoke_agent 루트가 두 개 이상 있다 ({roots[0].trace_id})")
+
+    root = roots[0]
+    children: dict[str, list[Span]] = defaultdict(list)
+    for span in unique.values():
+        if span.parent_id is not None:
+            children[span.parent_id].append(span)
+
+    report = TraceReport(
+        trace_id=root.trace_id,
+        question_id=root.attrs[ROOT_FIELDS["question_id"].alias],
+        fault=root.attrs[ROOT_FIELDS["fault"].alias],
+        answer=root.attrs.get(ROOT_FIELDS["answer"].alias),
+        error_type=root.attrs.get(ROOT_FIELDS["error_type"].alias),
+        total_ms=root.duration_ms,
+        parts=dict.fromkeys(PARTS, 0.0),
+    )
+    for span in unique.values():
+        if span.type not in ("chat", "execute_tool"):
+            continue
+        attrs = span.attrs
+        retry_ms = _retry_ms(span, children[span.span_id])
+        if span.type == "chat":
+            report.n_llm += 1
+            report.llm_retries += int(attrs.get(CHAT_FIELDS["retry_count"].alias) or 0)
+            report.input_tokens += int(attrs.get(CHAT_FIELDS["input_tokens"].alias) or 0)
+            report.output_tokens += int(attrs.get(CHAT_FIELDS["output_tokens"].alias) or 0)
+            report.cost_usd += float(attrs.get(CHAT_FIELDS["cost_usd"].alias) or 0)
+            report.parts["llm"] += span.duration_ms - retry_ms
+            report.parts["llm_retry"] += retry_ms
+        else:
+            name = attrs.get(TOOL_FIELDS["tool_name"].alias, TOOL_FIELDS["tool_name"].default)
+            error = attrs.get(TOOL_FIELDS["error_type"].alias)
+            report.n_tool += 1
+            report.n_tool_errors += int(error is not None)
+            report.n_tool_timeouts += int(error == "timeout")
+            report.tool_retries += int(attrs.get(TOOL_FIELDS["retry_count"].alias) or 0)
+            report.tool_calls[name] = report.tool_calls.get(name, 0) + 1
+            report.retrieved_titles.update(attrs.get(TOOL_FIELDS["retrieved_titles"].alias) or ())
+            report.parts["tool"] += span.duration_ms - retry_ms
+            report.parts["tool_retry"] += retry_ms
+
+    report.parts["other"] = max(0.0, report.total_ms - sum(report.parts.values()))
+    return report
 
 
 def analyze(spans: list[Span]) -> list[TraceReport]:
@@ -100,14 +149,37 @@ def percentile(values: list[float], q: int) -> float:
     return quantiles(values, n=100, method="inclusive")[q - 1]
 
 
-def summarize(reports: list[TraceReport]) -> dict:
-    """요청 수·오류·지연·토큰·비용·재시도·반복 호출. 전체와 장애별.
+def _stats(reports: list[TraceReport]) -> dict:
+    durations = [report.total_ms for report in reports]
+    with_timeouts = [report for report in reports if report.n_tool_timeouts]
+    return {
+        "requests": len(reports),
+        "errors": sum(not report.ok for report in reports),
+        "tool_errors": sum(report.n_tool_errors for report in reports),
+        "tool_timeouts": sum(report.n_tool_timeouts for report in with_timeouts),
+        "timeout_traces": len(with_timeouts),
+        "answered_timeout_traces": sum(report.answer is not None for report in with_timeouts),
+        "retries": sum(report.llm_retries + report.tool_retries for report in reports),
+        "looped": sum(report.looped for report in reports),
+        "avg_tool_calls": sum(report.n_tool for report in reports) / len(reports)
+        if reports
+        else 0.0,
+        "p50_ms": percentile(durations, 50),
+        "p95_ms": percentile(durations, 95),
+        "tokens": sum(report.input_tokens + report.output_tokens for report in reports),
+        "cost_usd": sum(report.cost_usd for report in reports),
+        "parts_ms": {
+            part: sum(report.parts.get(part, 0.0) for report in reports) for part in PARTS
+        },
+    }
 
-    TODO(역할3): 돌려줄 모양 (analysis/report.py가 이 키를 읽는다):
-      {"all": stats(전체), "by_fault": {fault: stats(그 장애의 요청들)}}
-      stats = {requests, errors, tool_errors, retries(LLM+도구), looped, avg_tool_calls,
-               p50_ms, p95_ms (percentile 사용), tokens, cost_usd, parts_ms: {PARTS 키: 합}}
-    확인: tests/test_analysis.py::test_summarize
-    """
-    _ = (defaultdict, percentile)
-    raise NotImplementedError("TODO(역할3): analysis.breakdown.summarize")
+
+def summarize(reports: list[TraceReport]) -> dict:
+    """요청 수와 원인을 전체 및 장애별로 집계한다."""
+    by_fault: dict[str, list[TraceReport]] = defaultdict(list)
+    for report in reports:
+        by_fault[report.fault].append(report)
+    return {
+        "all": _stats(reports),
+        "by_fault": {fault: _stats(rows) for fault, rows in sorted(by_fault.items())},
+    }
